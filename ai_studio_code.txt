@@ -1,0 +1,129 @@
+export type PaymentMethod = 'cash' | 'transfer';
+export type PaymentStatus = 'completed' | 'pending_slip_verify' | 'verified';
+
+export const BLUEPRINT_LIMITS = {
+  SHOP_NAME_MAX: 120,
+  BANK_NAME_MAX: 80,
+  ACCOUNT_NUMBER_MAX: 40,
+  ACCOUNT_HOLDER_MAX: 120,
+  PROMPTPAY_ID_MAX: 40,
+  BRAND_NAME_MAX: 80,
+  BRAND_COUNTRY_MAX: 60,
+  DESCRIPTION_MAX: 300,
+  CATEGORY_NAME_MAX: 80,
+  SKU_MAX: 40,
+  WATCH_NAME_MAX: 140,
+  MOVEMENT_MAX: 80,
+  CASE_DIAMETER_MAX: 30,
+  STRAP_MATERIAL_MAX: 80,
+  IMAGE_KEY_MAX: 200,
+  RECEIPT_NO_MAX: 40,
+  CUSTOMER_NAME_MAX: 120,
+  CUSTOMER_PHONE_MAX: 30,
+  SLIP_BANK_MAX: 80,
+  SLIP_REF_MAX: 80,
+  SLIP_TIME_MAX: 50,
+  SLIP_FILENAME_MAX: 140,
+  NOTE_MAX: 300,
+  MAX_ORDER_ITEMS: 30,
+  MAX_STOCK: 100000,
+  MAX_PRICE: 100000000,
+} as const;
+
+export interface StoreSettings {
+  id: string;
+  ownerId: string;
+  shopName: string;
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+  promptPayId: string;
+  seeded: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Brand {
+  id: string;
+  ownerId: string;
+  name: string;
+  country: string;
+  description: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Category {
+  id: string;
+  ownerId: string;
+  name: string;
+  description: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface Watch {
+  id: string;
+  ownerId: string;
+  sku: string;
+  name: string;
+  brandId: string;
+  brandName: string;
+  categoryId: string;
+  categoryName: string;
+  price: number;
+  stock: number;
+  minStockAlert: number;
+  movement: string;
+  caseDiameter: string;
+  strapMaterial: string;
+  imageKey: string;
+  isActive: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CartItem {
+  watch: Watch;
+  quantity: number;
+}
+
+export interface OrderItem {
+  watchId: string;
+  watchName: string;
+  brandName: string;
+  sku: string;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+}
+
+export interface Order {
+  id: string;
+  ownerId: string;
+  receiptNo: string;
+  customerName: string;
+  customerPhone: string;
+  paymentMethod: PaymentMethod;
+  subtotal: number;
+  discount: number;
+  totalAmount: number;
+  cashReceived: number;
+  changeAmount: number;
+  paymentStatus: PaymentStatus;
+  itemsCount: number;
+  items: OrderItem[];
+  slipBank: string;
+  slipRefNo: string;
+  slipTransferAmount: number;
+  slipTransferredAt: string;
+  slipFileName: string;
+  slipNote: string;
+  hasSlipImage: boolean;
+  note: string;
+  createdAtMs?: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ActiveTab = 'pos' | 'inventory' | 'brands' | 'orders';

@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
+import { CheckCircle2, X } from 'lucide-react';
+import { BrandsCategoriesView } from './components/BrandsCategoriesView';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Header } from './components/Header';
+import { InventoryView } from './components/InventoryView';
+import { LoginGate } from './components/LoginGate';
+import { OrdersSlipsView } from './components/OrdersSlipsView';
+import { PosTerminalView } from './components/PosTerminalView';
+import { ReceiptModal } from './components/ReceiptModal';
+import { StoreSettingsModal } from './components/StoreSettingsModal';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from './lib/firebase';
+import { ensureStoreSettings } from './services/posService';
+import {
+  ActiveTab,
+  Brand,
+  Category,
+  Order,
+  StoreSettings,
+  Watch,
+} from './types/pos';
+
+function toMillis(ts: unknown, fallback?: number): number {
+  if (
+    ts &&
+    typeof ts === 'object' &&
+    'toMillis' in ts &&
+    typeof (ts as { toMillis: () => number }).toMillis === 'function'
+  ) {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  return fallback ?? 0;
+}
+
+function PosAppContent() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('pos');
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [storeSettings, setStoreSettings] = useState<StoreSettings | null>(null);
+  const [brands, setBrands] = useState<Brand[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [watches, setWatches] = useState<Watch[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const uid = user?.uid ?? null;
+
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setStoreSettings(null);
+      setBrands([]);
+      setCategories([]);
+      setWatches([]);
+      setOrders([]);
+      return;
+    }
+
+    let cancelled = false;
+    void ensureStoreSettings(uid, user?.displayName).then((settings) => {
+      if (!cancelled && settings) {
+        setStoreSettings(settings);
+      }
+    });
+
+    const settingsUnsub = onSnapshot(
+      doc(db, 'storeSettings', uid),
+      (snap) => {
+        if (snap.exists()) {
+          setStoreSettings({
+            id: snap.id,
+            ...(snap.data() as Omit<StoreSettings, 'id'>),
+          });
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `storeSettings/${uid}`),
+    );
+
+    const brandsUnsub = onSnapshot(
+      query(collection(db, 'brands'), where('ownerId', '==', uid), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Brand, 'id'>),
+        }));
+        list.sort((a, b) => a.name.localeCompare(b.name));
+        setBrands(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'brands'),
+    );
+
+    const categoriesUnsub = onSnapshot(
+      query(collection(db, 'categories'), where('ownerId', '==', uid), limit(100)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Category, 'id'>),
+        }));
+        list.sort((a, b) => a.name.localeCompare(b.name));
+        setCategories(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'categories'),
+    );
+
+    const watchesUnsub = onSnapshot(
+      query(collection(db, 'watches'), where('ownerId', '==', uid), limit(200)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Watch, 'id'>),
+        }));
+        list.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+        setWatches(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'watches'),
+    );
+
+    const ordersUnsub = onSnapshot(
+      query(collection(db, 'orders'), where('ownerId', '==', uid), limit(200)),
+      (snap) => {
+        const list = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Order, 'id'>),
+        }));
+        list.sort(
+          (a, b) =>
+            toMillis(b.createdAt, b.createdAtMs) -
+            toMillis(a.createdAt, a.createdAtMs),
+        );
+        setOrders(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'orders'),
+    );
+
+    return () => {
+      cancelled = true;
+      settingsUnsub();
+      brandsUnsub();
+      categoriesUnsub();
+      watchesUnsub();
+      ordersUnsub();
+    };
+  }, [authReady, uid, user?.displayName]);
+
+  const pendingSlipCount = useMemo(
+    () => orders.filter((o) => o.paymentStatus === 'pending_slip_verify').length,
+    [orders],
+  );
+
+  const handleSignIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง',
+      );
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setSettingsModalOpen(false);
+    await signOut(auth);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F7F6F2] text-[#141413] flex flex-col">
+      <Header
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        isSignedIn={Boolean(uid)}
+        pendingSlipCount={pendingSlipCount}
+        onPrimaryAction={() => {
+          if (uid) {
+            setSettingsModalOpen(true);
+          } else {
+            void handleSignIn();
+          }
+        }}
+      />
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 bg-[#141413] text-white text-xs font-medium px-4 py-3 rounded-lg shadow-lg flex items-center gap-2.5 no-print">
+          <CheckCircle2 className="w-4 h-4 text-[#D4B475] shrink-0" />
+          <span>{toast}</span>
+          <button type="button" onClick={() => setToast(null)} className="text-white/70 hover:text-white ml-1">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <div className="flex-1">
+        {!authReady ? (
+          <div className="max-w-[1440px] mx-auto px-6 py-20 text-center text-sm text-[#6A665E]">
+            กำลังตรวจสอบสิทธิ์การเข้าใช้งาน...
+          </div>
+        ) : !uid ? (
+          <LoginGate
+            onSignIn={() => void handleSignIn()}
+            signingIn={signingIn}
+            authError={authError}
+          />
+        ) : activeTab === 'pos' ? (
+          <PosTerminalView
+            uid={uid}
+            watches={watches}
+            brands={brands}
+            categories={categories}
+            storeSettings={storeSettings}
+            onOrderCompleted={(created) => {
+              setSelectedOrder(created);
+              notify(
+                created.paymentMethod === 'transfer'
+                  ? `บันทึกบิล ${created.receiptNo} และแจ้งสลิปโอนเรียบร้อย`
+                  : `บันทึกบิล ${created.receiptNo} และตัดสต็อกเรียบร้อย`,
+              );
+            }}
+            onGoToInventory={() => setActiveTab('inventory')}
+            onNotify={notify}
+          />
+        ) : activeTab === 'inventory' ? (
+          <InventoryView
+            uid={uid}
+            watches={watches}
+            brands={brands}
+            categories={categories}
+            onGoToBrands={() => setActiveTab('brands')}
+            onNotify={notify}
+          />
+        ) : activeTab === 'brands' ? (
+          <BrandsCategoriesView
+            uid={uid}
+            brands={brands}
+            categories={categories}
+            watches={watches}
+            onNotify={notify}
+          />
+        ) : (
+          <OrdersSlipsView
+            orders={orders}
+            onSelectOrder={(o) => setSelectedOrder(o)}
+          />
+        )}
+      </div>
+
+      <ReceiptModal
+        order={selectedOrder}
+        storeSettings={storeSettings}
+        onClose={() => setSelectedOrder(null)}
+        onSlipVerified={() => notify('ยืนยันสลิปโอนเงินเข้าบัญชีเรียบร้อยแล้ว')}
+      />
+
+      {uid && (
+        <StoreSettingsModal
+          open={settingsModalOpen}
+          uid={uid}
+          userEmail={user?.email ?? null}
+          storeSettings={storeSettings}
+          brands={brands}
+          categories={categories}
+          watchCount={watches.length}
+          onClose={() => setSettingsModalOpen(false)}
+          onSignOut={() => void handleSignOut()}
+          onNotify={notify}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <PosAppContent />
+    </ErrorBoundary>
+  );
+}
